@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>操盤看板｜台股即時監控</title>
+<style>
+  :root {
+    --bg: #080f1e; --card: #0f1b30; --card-hover: #152540; --border: #1e3154;
+    --text: #e2e8f0; --muted: #8496b0; --blue: #2563eb;
+    --up: #ef4444; --down: #10b981; --flat: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif; font-size: 14px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--border); background: #0a1326; position: sticky; top: 0; z-index: 20; flex-wrap: wrap; gap: 8px; }
+  .brand { font-weight: 700; font-size: 16px; }
+  .controls { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .btn { background: #162847; color: var(--text); border: 1px solid var(--border); padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  .btn:hover { background: #1e3761; }
+  .container { max-width: 1360px; margin: 0 auto; padding: 16px; }
+  .header-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .stats { display: flex; gap: 14px; font-weight: 600; font-size: 13px; }
+  .up { color: var(--up); } .down { color: var(--down); } .flat { color: var(--flat); }
+  .bar-wrap { display: flex; height: 6px; border-radius: 99px; overflow: hidden; margin: 10px 0 18px; background: #16243d; }
+  .bar-up { background: var(--up); transition: width .3s; }
+  .bar-flat { background: #64748b; transition: width .3s; }
+  .bar-down { background: var(--down); transition: width .3s; }
+
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 20px; }
+  @media (max-width: 900px) { .grid-3 { grid-template-columns: 1fr; } }
+  .panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+  .panel-title { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .rank-item { display: flex; justify-content: space-between; align-items: center; padding: 7px 6px; border-radius: 6px; cursor: pointer; }
+  .rank-item:hover { background: var(--card-hover); }
+  .rank-left { display: flex; align-items: center; gap: 8px; }
+  .rank-no { color: var(--muted); font-family: monospace; width: 20px; }
+  .rank-right { display: flex; align-items: center; gap: 10px; font-variant-numeric: tabular-nums; }
+  .badge { padding: 3px 8px; border-radius: 5px; font-size: 12px; font-weight: 700; min-width: 68px; text-align: right; }
+  .badge-up { background: rgba(239,68,68,.18); color: #f87171; }
+  .badge-down { background: rgba(16,185,129,.18); color: #34d399; }
+  .badge-vol { background: rgba(59,130,246,.2); color: #93c5fd; }
+
+  .table-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .search-box, .filter-sel { background: var(--card); border: 1px solid var(--border); color: var(--text); padding: 7px 12px; border-radius: 6px; outline: none; }
+  .table-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--border); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 11px 12px; text-align: right; border-bottom: 1px solid #162542; white-space: nowrap; }
+  th:nth-child(1), td:nth-child(1), th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; cursor: pointer; user-select: none; background: #0c172b; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--card-hover); }
+
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 50; justify-content: center; align-items: center; padding: 16px; }
+  .modal-bg.open { display: flex; }
+  .modal { background: var(--card); border: 1px solid var(--border); border-radius: 12px; max-width: 460px; width: 100%; padding: 20px; }
+  .modal-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 14px 0; }
+  .kv { background: #0a1326; padding: 10px; border-radius: 8px; border: 1px solid var(--border); }
+  .kv small { color: var(--muted); display: block; margin-bottom: 4px; }
+  .kv strong { font-size: 16px; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">📊 操盤看板｜台股即時監控</div>
+    <div class="controls">
+      <span id="update-time">連線中...</span>
+      <button class="btn" onclick="loadQuotes()">更新 (<span id="cd">15</span>s)</button>
+    </div>
+  </div>
+
+  <div class="container">
+    <div class="header-row">
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+        <h2 style="font-size:20px;">台股即時排行</h2>
+        <div class="stats">
+          <span class="up">▲ 上漲 <span id="cnt-up">0</span></span>
+          <span class="flat">平盤 <span id="cnt-flat">0</span></span>
+          <span class="down">▼ 下跌 <span id="cnt-down">0</span></span>
+        </div>
+      </div>
+      <div style="font-size:12px;color:var(--muted);">證交所 / 櫃買 MIS 即時報價（每 15 秒自動刷新）</div>
+    </div>
+
+    <div class="bar-wrap">
+      <div id="bar-up" class="bar-up" style="width:33%"></div>
+      <div id="bar-flat" class="bar-flat" style="width:34%"></div>
+      <div id="bar-down" class="bar-down" style="width:33%"></div>
+    </div>
+
+    <div class="grid-3">
+      <div class="panel">
+        <div class="panel-title"><span class="up">▲ 漲幅榜</span><span style="color:var(--muted);font-size:12px;">股價 / 漲跌幅</span></div>
+        <div id="list-up"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><span class="down">▼ 跌幅榜</span><span style="color:var(--muted);font-size:12px;">股價 / 漲跌幅</span></div>
+        <div id="list-down"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-title"><span style="color:#60a5fa;">■ 成交量榜</span><span style="color:var(--muted);font-size:12px;">股價 / 成交股數</span></div>
+        <div id="list-vol"></div>
+      </div>
+    </div>
+
+    <div class="table-head">
+      <div style="font-weight:700;font-size:16px;">個股行情 <span id="total-cnt" style="color:var(--muted);font-size:13px;font-weight:400;"></span></div>
+      <div style="display:flex;gap:8px;">
+        <input id="search" class="search-box" placeholder="搜尋代號或名稱..." oninput="renderTable()" />
+        <select id="filter" class="filter-sel" onchange="renderTable()">
+          <option value="all">全部漲跌</option>
+          <option value="up">僅看上漲</option>
+          <option value="down">僅看下跌</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>代號 / 名稱</th>
+            <th onclick="setSort('price')">股價</th>
+            <th onclick="setSort('change')">漲跌</th>
+            <th onclick="setSort('pct')">漲跌幅</th>
+            <th onclick="setSort('volume')">成交量</th>
+            <th onclick="setSort('open')">開盤</th>
+            <th onclick="setSort('high')">最高</th>
+            <th onclick="setSort('low')">最低</th>
+            <th>盤中訊號</th>
+            <th>資料時間</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="modal" onclick="if(event.target===this)this.classList.remove('open')">
+    <div class="modal" id="modal-body"></div>
+  </div>
+
+<script>
+let allStocks = [];
+let sortKey = 'volume';
+let sortAsc = false;
+let countdown = 15;
+
+const fmtNum = n => Number(n || 0).toLocaleString('en-US');
+const clsOf = v => v > 0 ? 'up' : (v < 0 ? 'down' : 'flat');
+
+function setSort(k) {
+  if (sortKey === k) sortAsc = !sortAsc;
+  else { sortKey = k; sortAsc = false; }
+  renderTable();
+}
+
+function renderRank(elId, items, type) {
+  document.getElementById(elId).innerHTML = items.slice(0, 5).map((s, i) => {
+    const val = type === 'vol'
+      ? `<span class="badge badge-vol">${fmtNum(s.volume)}</span>`
+      : `<span class="badge ${s.pct >= 0 ? 'badge-up' : 'badge-down'}">${s.pct > 0 ? '+' : ''}${s.pct.toFixed(2)}%</span>`;
+    return `<div class="rank-item" onclick="openDetail('${s.id}')">
+      <div class="rank-left"><span class="rank-no">0${i+1}</span><strong>${s.name}</strong><span style="color:var(--muted);font-size:12px;">${s.id}</span></div>
+      <div class="rank-right"><strong>${s.price.toFixed(2)}</strong>${val}</div>
+    </div>`;
+  }).join('') || '<div style="color:var(--muted);padding:12px;">暫無資料</div>';
+}
+
+function renderTable() {
+  const kw = document.getElementById('search').value.trim().toLowerCase();
+  const flt = document.getElementById('filter').value;
+  let list = allStocks.filter(s => {
+    if (kw && !s.id.toLowerCase().includes(kw) && !s.name.toLowerCase().includes(kw)) return false;
+    if (flt === 'up' && s.change <= 0) return false;
+    if (flt === 'down' && s.change >= 0) return false;
+    return true;
+  });
+
+  list.sort((a, b) => sortAsc ? (a[sortKey] - b[sortKey]) : (b[sortKey] - a[sortKey]));
+  document.getElementById('total-cnt').textContent = `${list.length} 檔`;
+
+  document.getElementById('tbody').innerHTML = list.map((s, idx) => {
+    const c = clsOf(s.change);
+    return `<tr onclick="openDetail('${s.id}')">
+      <td style="color:var(--muted)">${idx + 1}</td>
+      <td><strong>${s.id}</strong> ${s.name}</td>
+      <td class="${c}"><strong>${s.price.toFixed(2)}</strong></td>
+      <td class="${c}">${s.change > 0 ? '+' : ''}${s.change.toFixed(2)}</td>
+      <td class="${c}">${s.pct > 0 ? '+' : ''}${s.pct.toFixed(2)}%</td>
+      <td>${fmtNum(s.volume)}</td>
+      <td>${s.open.toFixed(2)}</td>
+      <td>${s.high.toFixed(2)}</td>
+      <td>${s.low.toFixed(2)}</td>
+      <td style="color:#93c5fd;font-size:12px;">${s.signal}</td>
+      <td style="color:var(--muted);font-size:12px;">${s.time}</td>
+    </tr>`;
+  }).join('');
+}
+
+function openDetail(id) {
+  const s = allStocks.find(x => x.id === id);
+  if (!s) return;
+  const c = clsOf(s.change);
+  const stop0 = (s.price * 0.97).toFixed(2);
+  const be1 = (s.price * 1.05).toFixed(2);
+  const trail2 = (s.price * 1.10).toFixed(2);
+
+  document.getElementById('modal-body').innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <h3>${s.id} ${s.name}</h3>
+      <button class="btn" onclick="document.getElementById('modal').classList.remove('open')">關閉</button>
+    </div>
+    <div style="margin-top:8px;font-size:24px;font-weight:700;" class="${c}">
+      ${s.price.toFixed(2)} <span style="font-size:14px;">(${s.change>0?'+':''}${s.change.toFixed(2)} / ${s.pct>0?'+':''}${s.pct.toFixed(2)}%)</span>
+    </div>
+    <div class="modal-grid">
+      <div class="kv"><small>盤中訊號</small><strong style="color:#93c5fd;">${s.signal}</strong></div>
+      <div class="kv"><small>昨收基準</small><strong>${s.prev_close.toFixed(2)}</strong></div>
+      <div class="kv"><small>Stage 0 停損 (-3%)</small><strong class="down">${stop0}</strong></div>
+      <div class="kv"><small>Stage 1 保本 (+5%)</small><strong class="up">${be1}</strong></div>
+      <div class="kv"><small>Stage 2 移動鎖利 (+10%)</small><strong class="up">${trail2}</strong></div>
+      <div class="kv"><small>當日振幅</small><strong>${s.low > 0 ? (((s.high - s.low) / s.prev_close) * 100).toFixed(2) + '%' : '-'}</strong></div>
+    </div>
+    <div style="font-size:12px;color:var(--muted);">最後報價時間：${s.time}</div>
+  `;
+  document.getElementById('modal').classList.add('open');
+}
+
+async function loadQuotes() {
+  countdown = 15;
+  try {
+    const res = await fetch('/api/quotes');
+    const data = await res.json();
+    if (data.status !== 'ok') throw new Error(data.message);
+    allStocks = data.stocks;
+    const { total, up, flat, down } = data.summary;
+    document.getElementById('update-time').textContent = `更新於 ${data.updated_at}`;
+    document.getElementById('cnt-up').textContent = up;
+    document.getElementById('cnt-flat').textContent = flat;
+    document.getElementById('cnt-down').textContent = down;
+    if (total > 0) {
+      document.getElementById('bar-up').style.width = (up / total * 100) + '%';
+      document.getElementById('bar-flat').style.width = (flat / total * 100) + '%';
+      document.getElementById('bar-down').style.width = (down / total * 100) + '%';
+    }
+    renderRank('list-up', [...allStocks].sort((a,b) => b.pct - a.pct), 'pct');
+    renderRank('list-down', [...allStocks].sort((a,b) => a.pct - b.pct), 'pct');
+    renderRank('list-vol', [...allStocks].sort((a,b) => b.volume - a.volume), 'vol');
+    renderTable();
+  } catch (err) {
+    document.getElementById('update-time').textContent = '抓取失敗：' + err.message;
+  }
+}
+
+setInterval(() => {
+  countdown--;
+  if (countdown <= 0) loadQuotes();
+  document.getElementById('cd').textContent = countdown;
+}, 1000);
+
+loadQuotes();
+</script>
+</body>
+</html>
